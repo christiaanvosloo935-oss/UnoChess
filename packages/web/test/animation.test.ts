@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { apply, START_FEN, type Action, type GameState } from '@isachess/engine';
-import { diffBoards, newEffects, shouldAnimate } from '../src/animation';
+import { diffBoards, newEffects, shouldAnimate, shouldPlaySkull } from '../src/animation';
 import { card, num, sq, stateFrom } from '../../engine/test/helpers';
 
 function ok(state: GameState, player: string, action: Action): GameState {
@@ -107,5 +107,18 @@ describe('shouldAnimate', () => {
     expect(shouldAnimate({ army: 'w', turn: 3 }, { army: 'w', turn: 3 })).toBe(true);
     expect(shouldAnimate({ army: 'w', turn: 3 }, { army: 'b', turn: 4 })).toBe(false);
     expect(shouldAnimate({ army: 'w', turn: 9 }, { army: 'w', turn: 1 })).toBe(false);
+  });
+});
+
+describe('shouldPlaySkull', () => {
+  it('plays when a running game ends with a loser', () => {
+    expect(shouldPlaySkull('awaitingCard', { kind: 'over', winner: 'p1' })).toBe(true);
+    expect(shouldPlaySkull('moving', { kind: 'over', winner: 'p2' })).toBe(true);
+  });
+  it('stays quiet for a draw, a game that was already over, a first render and ongoing play', () => {
+    expect(shouldPlaySkull('awaitingCard', { kind: 'over', winner: null })).toBe(false);
+    expect(shouldPlaySkull('over', { kind: 'over', winner: 'p1' })).toBe(false);
+    expect(shouldPlaySkull(null, { kind: 'over', winner: 'p1' })).toBe(false);
+    expect(shouldPlaySkull('awaitingCard', { kind: 'awaitingCard' })).toBe(false);
   });
 });

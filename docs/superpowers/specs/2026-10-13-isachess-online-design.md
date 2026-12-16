@@ -267,4 +267,6 @@ engine and every one gets a test.
 ## Later additions
 
 - **Checkmate reveal.** Once a player has been checkmated they see their opponent's whole hand (in the game-over box). Hands stay hidden after a stalemate or resignation.
-- **Piece colours.** Each player picks a colour for their pieces (red, orange, yellow, green, blue, indigo, violet, black or white) when starting a game or opening a join link. The colour belongs to the player, so it follows them when sides are switched and both players see both colours. If a joiner picks the colour the creator already has, the server gives them black (or white) instead.
+- **Piece colours.** Each player picks a colour for their pieces (red, orange, yellow, green, blue, indigo, violet, black or white) when starting a game or opening a join link. The colour belongs to the chess set (army), fixed for the whole game: after Switch Sides a player plays the other set and so shows the other colour, and the pieces on the board never change colour. A rematch starts afresh, so each player keeps their own colour. Both players see both colours. If a joiner picks the colour the creator already has, the server gives them black (or white) instead.
+
+- **Defeat skull.** When a running game ends with a loser (checkmate or resignation), a skull animation plays over the screen for both players for about three seconds. It is skipped for draws, for pages opened on a game that had already ended, and when the device asks for reduced motion.

@@ -68,3 +68,8 @@ export interface BoardMeta {
 export function shouldAnimate(prev: BoardMeta | null, next: BoardMeta): boolean {
   return prev !== null && prev.army === next.army && next.turn >= prev.turn;
 }
+
+/** The skull plays once, when a game that was still running ends with a loser (not a draw, not a page opened on a finished game). */
+export function shouldPlaySkull(prevPhase: string | null, next: { kind: string; winner?: string | null }): boolean {
+  return prevPhase !== null && prevPhase !== 'over' && next.kind === 'over' && next.winner != null;
+}

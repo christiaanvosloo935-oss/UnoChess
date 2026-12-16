@@ -200,9 +200,12 @@ export class Rooms {
     if (!room) return null;
     if (!room.state) return { type: 'lobby', gameId, names: room.seats.map((s) => s.nickname), colours: room.seats.map((s) => s.colour) };
     const opponent = room.state.players.find((p) => p !== playerId)!;
+    const colourOf = (id: PlayerId) => room.seats.find((s) => s.playerId === id)!.colour;
+    const [white, black] = room.state.players; // who started with each army; Switch Sides never changes this
     const info: RoomInfo = {
       names: Object.fromEntries(room.seats.map((s) => [s.playerId, s.nickname])),
       colours: Object.fromEntries(room.seats.map((s) => [s.playerId, s.colour])),
+      armyColours: { w: colourOf(white), b: colourOf(black) },
       opponentConnected: (room.connections[opponent] ?? 0) > 0,
       rematch: { you: room.rematchVotes.has(playerId), opponent: room.rematchVotes.has(opponent) },
     };

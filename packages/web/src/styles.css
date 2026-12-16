@@ -347,3 +347,36 @@ form { display: flex; flex-direction: column; gap: 1rem; }
 .revealed { display: flex; flex-direction: column; gap: 6px; align-items: center; max-width: 100%; }
 .revealed-cards { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
 .revealed-cards .card { opacity: 1; }
+
+/* ---------- skull animation (a player has lost) ---------- */
+.skull-fx {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 45%, rgba(120, 10, 20, 0.55), rgba(15, 5, 10, 0.88) 70%);
+  animation: skull-backdrop 3s ease-in-out forwards;
+}
+.skull-stage { display: flex; flex-direction: column; align-items: center; gap: 14px; animation: skull-rise 3s cubic-bezier(0.2, 0.9, 0.3, 1.2) forwards; }
+.skull { overflow: visible; width: min(48vw, 220px); height: auto; filter: drop-shadow(0 0 24px rgba(255, 60, 60, 0.7)); animation: skull-shake 0.12s 0.5s 10 alternate; }
+.skull-bone { fill: #f4efe6; stroke: #2b2a33; stroke-width: 3; stroke-linejoin: round; }
+.skull-socket { fill: #14111a; }
+.skull-crack { fill: none; stroke: #2b2a33; stroke-width: 2; stroke-linecap: round; }
+.skull-teeth { fill: none; stroke: #2b2a33; stroke-width: 3; stroke-linecap: round; }
+.skull-eye { fill: #ff3b3b; filter: drop-shadow(0 0 6px #ff3b3b); animation: skull-glow 0.6s ease-in-out infinite alternate; }
+.skull-jaw { transform-box: fill-box; transform-origin: 50% 0; animation: skull-chomp 0.3s 0.6s 6 alternate ease-in-out; }
+.skull-caption { margin: 0; color: #fff; font-size: 1.5rem; font-weight: 800; letter-spacing: 0.02em; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8); }
+@keyframes skull-backdrop { 0% { opacity: 0; } 12% { opacity: 1; } 78% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes skull-rise {
+  0% { transform: translateY(40px) scale(0.2) rotate(-14deg); opacity: 0; }
+  22% { transform: translateY(0) scale(1.12) rotate(4deg); opacity: 1; }
+  32% { transform: scale(1) rotate(0); }
+  80% { transform: scale(1.04); opacity: 1; }
+  100% { transform: translateY(-30px) scale(1.5); opacity: 0; }
+}
+@keyframes skull-shake { from { translate: -3px 0; } to { translate: 3px 0; } }
+@keyframes skull-chomp { from { transform: translateY(0) rotate(0); } to { transform: translateY(9px) rotate(4deg); } }
+@keyframes skull-glow { from { opacity: 0.55; } to { opacity: 1; } }

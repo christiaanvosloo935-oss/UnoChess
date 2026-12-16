@@ -9,6 +9,7 @@ import { CardBack, CardView } from './CardView';
 import { GameOver } from './GameOver';
 import { PieceIcon } from './PieceIcon';
 import { JokerPicker, PromotionPicker, RevivePicker, ShapeshiftPicker } from './Pickers';
+import { SkullFx } from './SkullFx';
 import { Toast } from './Toast';
 import { DEFAULT_COLOURS } from '../pieceColours';
 
@@ -67,11 +68,11 @@ export function Game({ view, room, send, rematch, chat, me, sendChat, lastError,
 
   const card = sel.kind === 'cardChosen' ? view.hand.find((c) => c.id === sel.cardId) : undefined;
   const role = sel.kind === 'cardChosen' ? chosenRole(view, sel) : 'plain';
-  const opponentArmy: Army = view.yourArmy === 'w' ? 'b' : 'w';
+  // Colours belong to the chess sets: after Switch Sides you play the other set, in its colour.
   const colours: Record<Army, PieceColour> = {
-    [view.yourArmy]: room.colours[view.you] ?? DEFAULT_COLOURS[view.yourArmy],
-    [opponentArmy]: room.colours[view.opponent] ?? DEFAULT_COLOURS[opponentArmy],
-  } as Record<Army, PieceColour>;
+    w: room.armyColours?.w ?? DEFAULT_COLOURS.w,
+    b: room.armyColours?.b ?? DEFAULT_COLOURS.b,
+  };
   const awaitingPromotion = (sel.kind === 'pieceChosen' && sel.to !== undefined) || (sel.kind === 'cardChosen' && sel.square !== undefined);
   const needsType = sel.kind === 'cardChosen' && role === 'shapeshift' && sel.picks[0] && !sel.as && sel.square === undefined;
   const needsJoker = sel.kind === 'cardChosen' && role === 'joker';
@@ -158,6 +159,7 @@ export function Game({ view, room, send, rematch, chat, me, sendChat, lastError,
         <RevivePicker view={view} colour={colours[view.yourArmy]} onPick={(index, asQueen) => dispatch({ type: 'chooseCaptured', index, asQueen })} onCancel={() => dispatch({ type: 'cancel' })} />
       )}
       <GameOver view={view} room={room} onRematch={rematch} />
+      <SkullFx view={view} room={room} />
       <Toast text={lastError} tick={errorKey} onDone={clearError} />
     </div>
   );
