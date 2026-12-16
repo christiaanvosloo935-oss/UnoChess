@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Brand } from './components/Brand';
 import { CardGuideModal } from './components/CardGuide';
 import { Chat } from './components/Chat';
@@ -54,6 +54,8 @@ function GameRoute({ gameId, go }: { gameId: string; go: (path: string) => void 
   const [nickname, setNickname] = useState<string | null>(() => (getSeat(gameId) ? getNickname() : null));
   const [colour, setColour] = useState(getColour());
   const [guide, setGuide] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const { conn, send, rematch, chat, me, sendChat, lastError, errorKey, clearError } = useGame(gameId, nickname, colour);
 
   useEffect(() => {
@@ -76,7 +78,20 @@ function GameRoute({ gameId, go }: { gameId: string; go: (path: string) => void 
           <h1>Waiting for your friend…</h1>
           <p>Send them this link:</p>
           <input readOnly value={link} data-testid="copy-link" onFocus={(e) => e.target.select()} />
-          <button onClick={() => navigator.clipboard?.writeText(link)}>Copy link</button>
+          <button
+            data-testid="copy-link-button"
+            onClick={() => {
+              void navigator.clipboard?.writeText(link);
+              setCopied(true);
+              clearTimeout(copyTimer.current);
+              copyTimer.current = setTimeout(() => setCopied(false), 2000);
+            }}
+          >
+            {copied ? 'Copied!' : 'Copy link'}
+          </button>
+          {typeof navigator.share === 'function' && (
+            <button type="button" className="secondary" data-testid="share-link" onClick={() => void navigator.share({ title: 'IsaChess', text: 'Play IsaChess with me:', url: link }).catch(() => {})}>Share…</button>
+          )}
           <button type="button" className="secondary" onClick={() => setGuide(true)} data-testid="home-guide">How the cards work</button>
           {guide && <CardGuideModal onClose={() => setGuide(false)} />}
           <Chat messages={chat} me={me} onSend={sendChat} />

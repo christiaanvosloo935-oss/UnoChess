@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { apply, START_FEN, type Action, type GameState } from '@isachess/engine';
-import { diffBoards, newEffects, shouldAnimate, shouldPlaySkull } from '../src/animation';
+import { changedSquares, diffBoards, newEffects, nextLastMove, shouldAnimate, shouldPlaySkull } from '../src/animation';
+import { shouldAlertTurn, turnTitle } from '../src/turnAlert';
 import { card, num, sq, stateFrom } from '../../engine/test/helpers';
 
 function ok(state: GameState, player: string, action: Action): GameState {
@@ -120,5 +121,48 @@ describe('shouldPlaySkull', () => {
     expect(shouldPlaySkull('over', { kind: 'over', winner: 'p1' })).toBe(false);
     expect(shouldPlaySkull(null, { kind: 'over', winner: 'p1' })).toBe(false);
     expect(shouldPlaySkull('awaitingCard', { kind: 'awaitingCard' })).toBe(false);
+  });
+});
+
+describe('last move', () => {
+  const start = stateFrom(START_FEN, { w: [num(1)], b: [num(1)] });
+  const afterE4 = ok(ok(start, 'A', { type: 'playCard', cardId: start.hands.A[0].id }), 'A', mv('e2', 'e4'));
+  const afterE5 = ok(ok(afterE4, 'B', { type: 'playCard', cardId: afterE4.hands.B[0].id }), 'B', mv('e7', 'e5'));
+
+  it('marks where a piece left and where it arrived', () => {
+    expect(changedSquares(start.chess.board, afterE4.chess.board).sort()).toEqual([sq('e2'), sq('e4')].sort());
+  });
+
+  it('a new card replaces the marks; the first state and a new game have none', () => {
+    const snap = (s: GameState, moving = false) => ({ board: s.chess.board, turn: s.turn, moving });
+    expect(nextLastMove([], null, snap(afterE4))).toEqual([]);
+    const first = nextLastMove([], snap(start), snap(afterE4));
+    expect(first.sort()).toEqual([sq('e2'), sq('e4')].sort());
+    expect(nextLastMove(first, snap(afterE4), snap(afterE5)).sort()).toEqual([sq('e7'), sq('e5')].sort());
+    expect(nextLastMove(first, snap(afterE5), { board: start.chess.board, turn: 1 })).toEqual([]);
+  });
+
+  it('a multi-move card keeps adding squares until it ends', () => {
+    const merged = nextLastMove([sq('e2'), sq('e4')], { board: afterE4.chess.board, turn: 1, moving: true }, { board: afterE5.chess.board, turn: afterE5.turn });
+    expect(merged.sort()).toEqual([sq('e2'), sq('e4'), sq('e7'), sq('e5')].sort());
+  });
+
+  it('keeps the marks when nothing changed, and clears them when a turn passed without a move', () => {
+    const snap = { board: afterE4.chess.board, turn: afterE4.turn, moving: false };
+    expect(nextLastMove([1, 2], snap, { board: afterE4.chess.board, turn: afterE4.turn })).toEqual([1, 2]);
+    expect(nextLastMove([1, 2], snap, { board: afterE4.chess.board, turn: afterE4.turn + 1 })).toEqual([]);
+  });
+});
+
+describe('turn alert', () => {
+  it('fires only when the turn comes round to you', () => {
+    expect(shouldAlertTurn(false, true)).toBe(true);
+    expect(shouldAlertTurn(null, true)).toBe(false);
+    expect(shouldAlertTurn(true, true)).toBe(false);
+    expect(shouldAlertTurn(true, false)).toBe(false);
+  });
+  it('puts your turn in the tab title', () => {
+    expect(turnTitle(true)).toContain('Your turn');
+    expect(turnTitle(false)).toBe('IsaChess');
   });
 });

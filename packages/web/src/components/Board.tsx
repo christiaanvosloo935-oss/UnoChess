@@ -9,11 +9,12 @@ interface Props {
   selectable: Square[];
   targets: Square[];
   selected: Square[];
+  lastMove?: Square[];
   colours: Record<Army, PieceColour>;
   onSquare: (sq: Square) => void;
 }
 
-export function Board({ view, selectable, targets, selected, colours, onSquare }: Props) {
+export function Board({ view, selectable, targets, selected, lastMove = [], colours, onSquare }: Props) {
   const { chess, yourArmy, effects, phase } = view;
   const boardRef = useRef<HTMLDivElement>(null);
   const previous = useRef<{ board: PlayerView['chess']['board']; effects: Effects; meta: BoardMeta } | null>(null);
@@ -36,6 +37,7 @@ export function Board({ view, selectable, targets, selected, colours, onSquare }
   const selectableSet = new Set(selectable);
   const targetSet = new Set(targets);
   const selectedSet = new Set(selected);
+  const lastSet = new Set(lastMove);
 
   return (
     <div className="board" role="grid" ref={boardRef}>
@@ -46,6 +48,7 @@ export function Board({ view, selectable, targets, selected, colours, onSquare }
           const classes = [
             'sq',
             (file + rank) % 2 === 0 ? 'dark' : 'light',
+            lastSet.has(sq) ? 'last' : '',
             selectableSet.has(sq) ? 'selectable' : '',
             targetSet.has(sq) ? 'target' : '',
             selectedSet.has(sq) ? 'selected' : '',

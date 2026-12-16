@@ -73,3 +73,35 @@ export function shouldAnimate(prev: BoardMeta | null, next: BoardMeta): boolean 
 export function shouldPlaySkull(prevPhase: string | null, next: { kind: string; winner?: string | null }): boolean {
   return prevPhase !== null && prevPhase !== 'over' && next.kind === 'over' && next.winner != null;
 }
+
+/** Squares whose contents changed between two boards: where pieces left, arrived, were captured or appeared. */
+export function changedSquares(prev: Board, next: Board): Square[] {
+  const diff = diffBoards(prev, next);
+  const out = new Set<Square>();
+  for (const m of diff.moves) {
+    out.add(m.from);
+    out.add(m.to);
+  }
+  for (const c of diff.captured) out.add(c.square);
+  for (const a of diff.appeared) out.add(a.square);
+  for (const p of diff.promoted) out.add(p.square);
+  return [...out];
+}
+
+export interface BoardSnapshot {
+  board: Board;
+  turn: number;
+  moving: boolean; // a move card was still in progress
+}
+
+/**
+ * The squares to mark as "last move". A multi-move card keeps adding to the marks until it ends;
+ * a new card replaces them; a turn that changed nothing on the board clears them; a new game starts clean.
+ * Updates that change nothing at all (such as the opponent reconnecting) keep the marks.
+ */
+export function nextLastMove(current: Square[], prev: BoardSnapshot | null, next: { board: Board; turn: number }): Square[] {
+  if (!prev || next.turn < prev.turn) return [];
+  const changed = changedSquares(prev.board, next.board);
+  if (changed.length > 0) return prev.moving ? [...new Set([...current, ...changed])] : changed;
+  return next.turn !== prev.turn && !prev.moving ? [] : current;
+}

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { apply, viewFor, START_FEN, type Action, type GameState, type PlayerView } from '@isachess/engine';
-import { highlights, prompt, step, type Selection } from '../src/interaction';
+import { fizzles, highlights, prompt, step, type Selection } from '../src/interaction';
 import { card, num, sq, stateFrom } from '../../engine/test/helpers';
 
 const IDLE: Selection = { kind: 'idle' };
@@ -200,5 +200,15 @@ describe('Joker (0 card)', () => {
     expect(picked.sel.kind).toBe('cardChosen');
     expect(step(v, picked.sel, { type: 'chooseJoker', choice: choice('wild4') }).send).toBeUndefined();
     expect(step(v, picked.sel, { type: 'chooseJoker', choice: choice('num', 2) }).send).toBeDefined();
+  });
+});
+
+describe('fizzles', () => {
+  it('flags effect cards with nothing to act on, but not move cards or ones with targets', () => {
+    const revive = card('wild');
+    const v = viewA(stateFrom(START_FEN, { w: [revive, num(3), num(7)] }));
+    expect(fizzles(v, v.hand[0])).toBe(true); // nothing captured yet
+    expect(fizzles(v, v.hand[1])).toBe(false); // a move card
+    expect(fizzles(v, v.hand[2])).toBe(false); // Freeze always has an enemy piece
   });
 });

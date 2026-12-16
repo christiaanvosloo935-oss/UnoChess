@@ -65,6 +65,12 @@ function needsTarget(view: PlayerView, role: Role): boolean {
     shapeshift: o.shapeshifts.length > 0, revive: o.revives.length > 0 }[role];
 }
 
+/** A card that is playable but has nothing to act on right now: playing it only passes the turn. */
+export function fizzles(view: PlayerView, card: Card): boolean {
+  const role = roleOf(card);
+  return role !== 'plain' && role !== 'joker' && !needsTarget(view, role);
+}
+
 function clickCard(view: PlayerView, sel: Selection, cardId: string, asOne: boolean): StepResult {
   if (view.phase.kind !== 'awaitingCard' || view.current !== view.you) return { sel };
   if (sel.kind === 'cardChosen' && sel.cardId === cardId) return { sel: IDLE };
