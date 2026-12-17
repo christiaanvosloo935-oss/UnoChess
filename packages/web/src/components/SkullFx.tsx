@@ -24,7 +24,15 @@ export function Skull() {
   );
 }
 
-/** Plays the skull over the screen when a player has just lost, then gets out of the way. It never blocks clicks. */
+/** What the skull says. In a two-player game it names the loser; with three players the winner is simply the last one standing. */
+export function skullMessage(view: PlayerView, room: RoomInfo, reason: 'checkmate' | 'stalemate' | 'resign', winner: string): string {
+  if (winner !== view.you) return reason === 'resign' ? 'You lost' : 'You were checkmated';
+  if (view.opponents.length > 1) return 'Both opponents are out';
+  const loser = room.names[view.opponents[0].id] ?? 'Your opponent';
+  return `${loser} ${reason === 'resign' ? 'resigned' : 'was checkmated'}`;
+}
+
+/** Plays the skull over the screen when the game has just been lost, then gets out of the way. It never blocks clicks. */
 export function SkullFx({ view, room }: { view: PlayerView; room: RoomInfo }) {
   const previous = useRef<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -33,14 +41,11 @@ export function SkullFx({ view, room }: { view: PlayerView; room: RoomInfo }) {
   useEffect(() => {
     const play = shouldPlaySkull(previous.current, phase);
     previous.current = phase.kind;
-    if (!play || phase.kind !== 'over' || prefersReducedMotion()) return;
-    const iLost = phase.winner !== view.you;
-    const loser = room.names[iLost ? view.you : view.opponent] ?? 'Player';
-    const how = phase.reason === 'resign' ? 'resigned' : 'was checkmated';
-    setMessage(iLost ? (phase.reason === 'resign' ? 'You resigned' : 'You were checkmated') : `${loser} ${how}`);
+    if (!play || phase.kind !== 'over' || phase.winner === null || prefersReducedMotion()) return;
+    setMessage(skullMessage(view, room, phase.reason, phase.winner));
     const timer = setTimeout(() => setMessage(null), SKULL_MS);
     return () => clearTimeout(timer);
-  }, [phase, view.you, view.opponent, room.names]);
+  }, [phase, view, room]);
 
   if (!message) return null;
   return (

@@ -18,7 +18,7 @@ async function start(browser: import('@playwright/test').Browser) {
   return { alice, bob };
 }
 
-test('your-turn signal, last-move highlight, no-effect warning and unread chat', async ({ browser }) => {
+test('your-turn signal, last-move highlight and unread chat', async ({ browser }) => {
   const { alice, bob } = await start(browser);
   await expect(alice).toHaveTitle(/Your turn/);
   await expect(bob).toHaveTitle('IsaChess');
@@ -45,13 +45,9 @@ test('your-turn signal, last-move highlight, no-effect warning and unread chat',
     await expect(square(page, 'd2')).not.toHaveClass(/\blast\b/);
   }
 
-  // Bob holds Revive but nothing has been captured: the card says so and asks before burning the turn.
-  const revive = bob.locator('[data-testid=hand] button', { hasText: 'no effect' });
-  await expect(revive).toHaveCount(1);
-  await revive.click();
-  await expect(bob.getByRole('dialog', { name: 'This card has no effect right now' })).toBeVisible();
-  await bob.getByTestId('confirm-no').click();
-  await expect(status(bob)).toHaveText('Your turn: play a card');
+  // Every card Bob holds does something right now, so none is captioned "no effect"
+  // (the caption and its confirmation are covered by the unit tests: nothing here has been captured yet).
+  await expect(bob.locator('[data-testid=hand] button', { hasText: 'no effect' })).toHaveCount(0);
 });
 
 test('resigning asks first, and the game-over box can be put aside to look at the board', async ({ browser }) => {

@@ -1,11 +1,13 @@
 import { randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import {
-  PIECE_COLOURS, apply, createGame, viewFor,
-  type Action, type ChatMessage, type GameState, type PieceColour, type PlayerId, type RoomInfo, type ServerMessage,
+  PIECE_COLOURS, apply, createGame, geometryFor, skipTurn, viewFor,
+  type Action, type ChatMessage, type GameState, type PieceColour, type PlayerId, type RoomInfo, type ServerMessage, type Variant,
 } from '@isachess/engine';
 
 const ID_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
 export const MAX_CHAT_LENGTH = 200;
+/** How long a player has for a whole turn (the card and its moves) before the turn is skipped. */
+export const TURN_MS = 60_000;
 const CHAT_BURST = 5;
 const CHAT_WINDOW_MS = 3000;
 
@@ -18,16 +20,26 @@ export interface Seat {
 
 export interface Room {
   id: string;
+  variant: Variant;
+  capacity: number;
   seats: Seat[];
   state: GameState | null;
   connections: Record<PlayerId, number>;
   rematchVotes: Set<PlayerId>;
   lastActivity: number;
+  turnKey: string | null; // which turn the running clock belongs to
+  turnDeadline: number | null;
 }
 
 export interface RoomsOptions {
   seed?: () => number;
   now?: () => number;
+  turnMs?: number;
+}
+
+function defaultTurnMs(): number {
+  const fixed = Number(process.env.ISACHESS_TURN_MS);
+  return Number.isFinite(fixed) && fixed > 0 ? fixed : TURN_MS;
 }
 
 function defaultSeed(): number {
@@ -50,11 +62,11 @@ export function parseColour(raw: unknown): PieceColour | undefined {
   return PIECE_COLOURS.find((c) => c === raw);
 }
 
-/** The wanted colour, unless the other player already has it: then black or white, else the first free colour. */
-function freeColour(wanted: PieceColour | undefined, taken: PieceColour | undefined): PieceColour {
+/** The wanted colour, unless another player already has it: then black, white, or the first colour nobody has. */
+function freeColour(wanted: PieceColour | undefined, taken: PieceColour[]): PieceColour {
   const want = wanted ?? 'black';
-  if (want !== taken) return want;
-  return (['black', 'white', ...PIECE_COLOURS] as PieceColour[]).find((c) => c !== taken)!;
+  if (!taken.includes(want)) return want;
+  return (['black', 'white', ...PIECE_COLOURS] as PieceColour[]).find((c) => !taken.includes(c))!;
 }
 
 export class Rooms {
@@ -62,11 +74,14 @@ export class Rooms {
   private listeners = new Set<(gameId: string) => void>();
   private seed: () => number;
   private now: () => number;
+  private turnMs: number;
+  private timers = new Map<string, ReturnType<typeof setTimeout>>();
   private recentChats = new Map<PlayerId, number[]>();
 
   constructor(opts: RoomsOptions = {}) {
     this.seed = opts.seed ?? defaultSeed;
     this.now = opts.now ?? Date.now;
+    this.turnMs = opts.turnMs ?? defaultTurnMs();
   }
 
   onChange(listener: (gameId: string) => void): void {
@@ -85,7 +100,7 @@ export class Rooms {
     return { playerId: randomUUID(), token: randomBytes(24).toString('base64url'), nickname: cleanName(nickname), colour };
   }
 
-  create(nickname: string, colour?: PieceColour): { gameId: string; seatToken: string; playerId: PlayerId } {
+  create(nickname: string, variant: Variant = 'classic', colour?: PieceColour): { gameId: string; seatToken: string; playerId: PlayerId } {
     let gameId: string;
     do {
       gameId = Array.from({ length: 6 }, () => ID_CHARS[randomInt(ID_CHARS.length)]).join('');
@@ -93,11 +108,15 @@ export class Rooms {
     const seat = this.newSeat(nickname, colour ?? 'white');
     this.rooms.set(gameId, {
       id: gameId,
+      variant,
+      capacity: geometryFor(variant).armies.length,
       seats: [seat],
       state: null,
       connections: {},
       rematchVotes: new Set(),
       lastActivity: this.now(),
+      turnKey: null,
+      turnDeadline: null,
     });
     return { gameId, seatToken: seat.token, playerId: seat.playerId };
   }
@@ -113,17 +132,46 @@ export class Rooms {
     room.lastActivity = this.now();
     const existing = seatToken ? room.seats.find((s) => sameToken(s.token, seatToken)) : undefined;
     if (existing) return { ok: true, playerId: existing.playerId, seatToken: existing.token };
-    if (room.seats.length >= 2) return { ok: false, reason: 'full' };
-    const seat = this.newSeat(nickname, freeColour(colour, room.seats[0].colour));
+    if (room.seats.length >= room.capacity) return { ok: false, reason: 'full' };
+    const seat = this.newSeat(nickname, freeColour(colour, room.seats.map((x) => x.colour)));
     room.seats.push(seat);
-    room.state = createGame(this.seed(), room.seats[0].playerId, seat.playerId);
+    if (room.seats.length === room.capacity) {
+      room.state = createGame(this.seed(), room.seats.map((s) => s.playerId), room.variant);
+      this.syncTimer(room);
+    }
     this.emit(gameId);
     return { ok: true, playerId: seat.playerId, seatToken: seat.token };
   }
 
-  /** The colour the first player picked, so a newcomer's picker can mark it as taken. */
-  hostColour(gameId: string): PieceColour | undefined {
-    return this.rooms.get(gameId)?.seats[0]?.colour;
+  /** The colours already picked in a game, so a newcomer's picker can mark them as taken. */
+  takenColours(gameId: string): PieceColour[] | undefined {
+    return this.rooms.get(gameId)?.seats.map((x) => x.colour);
+  }
+
+  /** Starts a fresh turn clock whenever the turn has changed hands, and stops it when the game is over. */
+  private syncTimer(room: Room): void {
+    const state = room.state;
+    const key = state && state.phase.kind !== 'over' ? `${state.turn}:${state.current}` : null;
+    if (key === room.turnKey) return;
+    clearTimeout(this.timers.get(room.id));
+    this.timers.delete(room.id);
+    room.turnKey = key;
+    room.turnDeadline = key ? this.now() + this.turnMs : null;
+    if (!state || !key) return;
+    const timer = setTimeout(() => this.timeUp(room.id, state.turn), this.turnMs);
+    timer.unref();
+    this.timers.set(room.id, timer);
+  }
+
+  /** The turn clock ran out: skip that turn, unless the turn has already moved on. */
+  private timeUp(gameId: string, turn: number): void {
+    const room = this.rooms.get(gameId);
+    if (!room?.state || room.state.turn !== turn) return;
+    const result = skipTurn(room.state);
+    if (!result.ok) return;
+    room.state = result.state;
+    this.syncTimer(room);
+    this.emit(gameId);
   }
 
   attach(gameId: string, playerId: PlayerId): void {
@@ -144,11 +192,12 @@ export class Rooms {
   act(gameId: string, playerId: PlayerId, action: Action): { ok: true } | { ok: false; error: string } {
     const room = this.rooms.get(gameId);
     if (!room || !room.seats.some((s) => s.playerId === playerId)) return { ok: false, error: 'Unknown game.' };
-    if (!room.state) return { ok: false, error: 'Waiting for your opponent to join.' };
+    if (!room.state) return { ok: false, error: 'Waiting for the other players to join.' };
     room.lastActivity = this.now();
     const result = apply(room.state, playerId, action);
     if (!result.ok) return result;
     room.state = result.state;
+    this.syncTimer(room);
     this.emit(gameId);
     return { ok: true };
   }
@@ -161,10 +210,11 @@ export class Rooms {
     if (room.state.phase.kind !== 'over') return { ok: false, error: 'The game is not over yet.' };
     room.lastActivity = this.now();
     room.rematchVotes.add(playerId);
-    if (room.rematchVotes.size === 2) {
-      const [first, second] = room.state.players;
-      room.state = createGame(this.seed(), second, first);
+    if (room.state.players.every((p) => room.rematchVotes.has(p))) {
+      const [first, ...rest] = room.state.players;
+      room.state = createGame(this.seed(), [...rest, first], room.variant);
       room.rematchVotes.clear();
+      this.syncTimer(room);
     }
     this.emit(gameId);
     return { ok: true };
@@ -190,7 +240,11 @@ export class Rooms {
   cleanup(maxIdleMs: number): void {
     const cutoff = this.now() - maxIdleMs;
     for (const [id, room] of this.rooms) {
-      if (room.lastActivity < cutoff) this.rooms.delete(id);
+      if (room.lastActivity < cutoff) {
+        clearTimeout(this.timers.get(id));
+        this.timers.delete(id);
+        this.rooms.delete(id);
+      }
     }
   }
 
@@ -198,13 +252,13 @@ export class Rooms {
   snapshot(gameId: string, playerId: PlayerId): ServerMessage | null {
     const room = this.rooms.get(gameId);
     if (!room) return null;
-    if (!room.state) return { type: 'lobby', gameId, names: room.seats.map((s) => s.nickname), colours: room.seats.map((s) => s.colour) };
-    const opponent = room.state.players.find((p) => p !== playerId)!;
+    if (!room.state) return { type: 'lobby', gameId, names: room.seats.map((s) => s.nickname), colours: room.seats.map((s) => s.colour), needed: room.capacity - room.seats.length };
     const info: RoomInfo = {
       names: Object.fromEntries(room.seats.map((s) => [s.playerId, s.nickname])),
       colours: Object.fromEntries(room.seats.map((s) => [s.playerId, s.colour])),
-      opponentConnected: (room.connections[opponent] ?? 0) > 0,
-      rematch: { you: room.rematchVotes.has(playerId), opponent: room.rematchVotes.has(opponent) },
+      connected: Object.fromEntries(room.state.players.map((p) => [p, (room.connections[p] ?? 0) > 0])),
+      rematch: Object.fromEntries(room.state.players.map((p) => [p, room.rematchVotes.has(p)])),
+      turnMsLeft: room.turnDeadline === null ? null : Math.max(0, room.turnDeadline - this.now()),
     };
     return { type: 'state', view: viewFor(room.state, playerId), room: info };
   }
