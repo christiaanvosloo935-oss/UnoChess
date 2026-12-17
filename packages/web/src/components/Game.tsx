@@ -95,11 +95,12 @@ export function Game({ view, room, send, rematch, chat, me, sendChat, lastError,
 
   const card = sel.kind === 'cardChosen' ? view.hand.find((c) => c.id === sel.cardId) : undefined;
   const role = sel.kind === 'cardChosen' ? chosenRole(view, sel) : 'plain';
-  // Colours belong to the chess sets: after Switch Sides you play the other set, in its colour.
+  // Colours belong to the players, picked before the game: after Switch Sides each player keeps their own colour.
+  const opponentArmy: Army = view.yourArmy === 'w' ? 'b' : 'w';
   const colours: Record<Army, PieceColour> = {
-    w: room.armyColours?.w ?? DEFAULT_COLOURS.w,
-    b: room.armyColours?.b ?? DEFAULT_COLOURS.b,
-  };
+    [view.yourArmy]: room.colours[view.you] ?? DEFAULT_COLOURS[view.yourArmy],
+    [opponentArmy]: room.colours[view.opponent] ?? DEFAULT_COLOURS[opponentArmy],
+  } as Record<Army, PieceColour>;
   const awaitingPromotion = (sel.kind === 'pieceChosen' && sel.to !== undefined) || (sel.kind === 'cardChosen' && sel.square !== undefined);
   const needsType = sel.kind === 'cardChosen' && role === 'shapeshift' && sel.picks[0] && !sel.as && sel.square === undefined;
   const needsJoker = sel.kind === 'cardChosen' && role === 'joker';

@@ -1,5 +1,5 @@
 import type { PlayerView } from './view.js';
-import type { Action, Army, PlayerId } from './types.js';
+import type { Action, PlayerId } from './types.js';
 
 export interface ChatMessage {
   playerId: PlayerId;
@@ -13,8 +13,6 @@ export type PieceColour = (typeof PIECE_COLOURS)[number];
 export interface RoomInfo {
   names: Record<PlayerId, string>;
   colours: Record<PlayerId, PieceColour>;
-  /** The colour of each army's pieces. Fixed for the whole game: it belongs to the set, so Switch Sides doesn't recolour the board. */
-  armyColours: Record<Army, PieceColour>;
   opponentConnected: boolean;
   rematch: { you: boolean; opponent: boolean };
 }
