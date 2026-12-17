@@ -1,11 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Army, ChatMessage, PieceColour, PlayerView, PromotionType, RoomInfo, Square } from '@isachess/engine';
-import { chosenRole, highlights, prompt, step, type Selection, type UiEvent } from '../interaction';
+import { chosenRole, fizzles, highlights, prompt, step, type Selection, type UiEvent } from '../interaction';
+import { nextLastMove } from '../animation';
+import { useTurnAlert } from '../turnAlert';
+import { getMuted, saveMuted } from '../seat';
 import { geometryFor, type Action } from '@isachess/engine';
 import { ARMY_NAME } from './ArmyName';
 import { Board } from './Board';
 import { CardGuide } from './CardGuide';
 import { Chat } from './Chat';
+import { Confirm } from './Confirm';
+import { SideBanner } from './SideBanner';
+import { SkullFx } from './SkullFx';
 import { CardBack, CardView } from './CardView';
 import { HexBoard } from './HexBoard';
 import { GameOver } from './GameOver';
@@ -16,6 +22,19 @@ import { TurnTimer } from './TurnTimer';
 import { COLOUR_HEX, DEFAULT_COLOURS } from '../pieceColours';
 
 const IDLE: Selection = { kind: 'idle' };
+
+/** Squares the last card changed, so every player can see at a glance what just happened. */
+function useLastMove(view: PlayerView): Square[] {
+  const previous = useRef<{ board: PlayerView['chess']['board']; turn: number; moving: boolean } | null>(null);
+  const [last, setLast] = useState<Square[]>([]);
+  useEffect(() => {
+    const before = previous.current;
+    const next = { board: view.chess.board, turn: view.turn };
+    previous.current = { ...next, moving: view.phase.kind === 'moving' };
+    setLast((current) => nextLastMove(current, before, next));
+  }, [view.chess.board, view.turn, view.phase.kind]);
+  return last;
+}
 
 interface Props {
   view: PlayerView;
@@ -52,6 +71,9 @@ function statusText(view: PlayerView, room: RoomInfo, sel: Selection): string {
 export function Game({ view, room, send, rematch, chat, me, sendChat, lastError, errorKey, clearError }: Props) {
   const [sel, setSel] = useState<Selection>(IDLE);
   const [tab, setTab] = useState<'chat' | 'cards'>('chat');
+  const [muted, setMuted] = useState(getMuted());
+  const [confirm, setConfirm] = useState<{ kind: 'resign' } | { kind: 'fizzle'; cardId: string } | null>(null);
+  const [seenChat, setSeenChat] = useState(0);
   const phaseKey = `${view.turn}:${view.phase.kind}:${view.phase.kind === 'moving' ? view.phase.movesLeft : ''}`;
   useEffect(() => setSel(IDLE), [phaseKey]);
 
@@ -63,6 +85,12 @@ export function Game({ view, room, send, rematch, chat, me, sendChat, lastError,
 
   const three = view.variant === 'three';
   const mine = view.current === view.you && view.phase.kind !== 'over';
+  useTurnAlert(mine, muted);
+  const lastMove = useLastMove(view);
+  useEffect(() => {
+    if (tab === 'chat') setSeenChat(chat.length);
+  }, [tab, chat.length]);
+  const unread = tab === 'chat' ? 0 : chat.slice(seenChat).filter((m) => m.playerId !== me).length;
   const { selectable, targets } = mine ? highlights(view, sel) : { selectable: [], targets: [] };
   const selectedSquares: Square[] = [];
   if (sel.kind === 'pieceChosen') selectedSquares.push(sel.from);
@@ -84,9 +112,11 @@ export function Game({ view, room, send, rematch, chat, me, sendChat, lastError,
   const needsTarget = sel.kind === 'cardChosen' && role === 'targeted';
   const needsCaptured = sel.kind === 'cardChosen' && role === 'revive' && sel.capturedIndex === undefined;
   const name = (id: string) => room.names[id] ?? 'Player';
-  const resign = () => {
-    if (window.confirm('Resign this game?')) send({ type: 'resign' });
+  const toggleSound = () => {
+    saveMuted(!muted);
+    setMuted(!muted);
   };
+  const total = view.phase.kind === 'moving' ? view.phase.moved.length + view.phase.movesLeft : 0;
 
   return (
     <div className="game">
@@ -114,14 +144,22 @@ export function Game({ view, room, send, rematch, chat, me, sendChat, lastError,
         <p className={`status${view.inCheck.includes(view.yourArmy) ? ' alert' : ''}`} data-testid="status">
           {statusText(view, room, sel)}
         </p>
+        {view.phase.kind === 'moving' && !mine && (
+          <p className="substatus" data-testid="substatus">
+            {name(view.current)} is playing a {total}-move card: move {view.phase.moved.length + 1} of {total}
+          </p>
+        )}
         {three ? (
-          <HexBoard view={view} selectable={selectable} targets={targets} selected={selectedSquares} colours={colours} onSquare={(s) => dispatch({ type: 'clickSquare', sq: s })} />
+          <HexBoard view={view} selectable={selectable} targets={targets} selected={selectedSquares} lastMove={lastMove} colours={colours} onSquare={(s) => dispatch({ type: 'clickSquare', sq: s })} />
         ) : (
-          <Board view={view} selectable={selectable} targets={targets} selected={selectedSquares} colours={colours} onSquare={(s) => dispatch({ type: 'clickSquare', sq: s })} />
+          <Board view={view} selectable={selectable} targets={targets} selected={selectedSquares} lastMove={lastMove} colours={colours} onSquare={(s) => dispatch({ type: 'clickSquare', sq: s })} />
         )}
         <div className="seat me">
           <strong>{name(view.you)}</strong>
           <span className="muted">playing {ARMY_NAME[view.yourArmy]}</span>
+          <button type="button" className="secondary sound-toggle" onClick={toggleSound} aria-pressed={!muted} title={muted ? 'Turn the your-turn sound on' : 'Mute the your-turn sound'} data-testid="sound-toggle">
+            {muted ? 'Sound off' : 'Sound on'}
+          </button>
           {view.options.canDoneMoving && (
             <button type="button" onClick={() => send({ type: 'doneMoving' })} data-testid="done-moving">Done moving</button>
           )}
@@ -132,14 +170,16 @@ export function Game({ view, room, send, rematch, chat, me, sendChat, lastError,
             const option = view.options.cards.find((o) => o.cardId === c.id);
             const asOne = !!option && !option.asEffect && option.asOne;
             const playable = mine && view.phase.kind === 'awaitingCard' && !!option && (option.asEffect || option.asOne);
+            const wasted = playable && !asOne && fizzles(view, c);
             return (
               <CardView
                 key={c.id}
                 card={c}
                 disabled={!playable}
                 asOne={asOne}
+                caption={wasted ? 'no effect' : undefined}
                 selected={sel.kind === 'cardChosen' && sel.cardId === c.id}
-                onClick={() => dispatch({ type: 'clickCard', cardId: c.id, asOne })}
+                onClick={() => (wasted ? setConfirm({ kind: 'fizzle', cardId: c.id }) : dispatch({ type: 'clickCard', cardId: c.id, asOne }))}
               />
             );
           })}
@@ -158,7 +198,7 @@ export function Game({ view, room, send, rematch, chat, me, sendChat, lastError,
           ))}
         </div>
         <div className="tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={tab === 'chat'} className={tab === 'chat' ? 'active' : ''} onClick={() => setTab('chat')} data-testid="tab-chat">Chat</button>
+          <button type="button" role="tab" aria-selected={tab === 'chat'} className={tab === 'chat' ? 'active' : ''} onClick={() => setTab('chat')} data-testid="tab-chat">Chat{unread > 0 && <span className="unread" data-testid="chat-unread">{unread}</span>}</button>
           <button type="button" role="tab" aria-selected={tab === 'cards'} className={tab === 'cards' ? 'active' : ''} onClick={() => setTab('cards')} data-testid="tab-cards">Cards</button>
         </div>
         <div hidden={tab !== 'chat'}><Chat messages={chat} me={me} onSend={sendChat} /></div>
@@ -168,7 +208,7 @@ export function Game({ view, room, send, rematch, chat, me, sendChat, lastError,
             <li key={`${e.turn}-${i}`}>{e.text === 'Check!' ? 'Check!' : `${name(e.player)} ${e.text}`}</li>
           ))}
         </ol>
-        {view.phase.kind !== 'over' && <button type="button" className="secondary" onClick={resign}>Resign</button>}
+        {view.phase.kind !== 'over' && <button type="button" className="secondary" onClick={() => setConfirm({ kind: 'resign' })}>Resign</button>}
       </aside>
 
       {awaitingPromotion && (
@@ -186,6 +226,20 @@ export function Game({ view, room, send, rematch, chat, me, sendChat, lastError,
       {needsCaptured && (
         <RevivePicker view={view} colour={colours[view.yourArmy]} onPick={(index, asQueen) => dispatch({ type: 'chooseCaptured', index, asQueen })} onCancel={() => dispatch({ type: 'cancel' })} />
       )}
+      {confirm?.kind === 'resign' && (
+        <Confirm title="Resign this game?" message={three ? 'You will be out of the game.' : 'Your opponent wins.'} confirmLabel="Resign" onCancel={() => setConfirm(null)} onConfirm={() => { setConfirm(null); send({ type: 'resign' }); }} />
+      )}
+      {confirm?.kind === 'fizzle' && (
+        <Confirm
+          title="This card has no effect right now"
+          message="Playing it just passes your turn and swaps it for a fresh card. Play it anyway?"
+          confirmLabel="Play anyway"
+          onCancel={() => setConfirm(null)}
+          onConfirm={() => { const id = confirm.cardId; setConfirm(null); dispatch({ type: 'clickCard', cardId: id, asOne: false }); }}
+        />
+      )}
+      <SideBanner army={view.yourArmy} />
+      <SkullFx view={view} room={room} />
       <GameOver view={view} room={room} onRematch={rematch} />
       <Toast text={lastError} tick={errorKey} onDone={clearError} />
     </div>

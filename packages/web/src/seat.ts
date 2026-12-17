@@ -48,3 +48,21 @@ export function saveColour(colour: PieceColour): void {
     /* private mode: remembering the colour is only a convenience */
   }
 }
+
+const MUTE_KEY = 'uc_muted';
+
+export function getMuted(): boolean {
+  try {
+    return localStorage.getItem(MUTE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveMuted(muted: boolean): void {
+  try {
+    localStorage.setItem(MUTE_KEY, muted ? '1' : '0');
+  } catch {
+    /* private mode: remembering the choice is only a convenience */
+  }
+}

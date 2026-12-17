@@ -65,8 +65,8 @@ test('three players create, join, play turns, see a full game, and one resigns',
   await expect(dave.getByText('This game is full.')).toBeVisible();
 
   // Carol (Black) resigns: she is marked Eliminated and the game goes on.
-  carol.once('dialog', (d) => void d.accept());
   await carol.getByRole('button', { name: 'Resign' }).click();
+  await carol.getByTestId('confirm-yes').click(); // Resign asks inside the page
   for (const page of [alice, bob]) {
     await expect(page.locator('[data-testid^=opponent-].out')).toHaveCount(1);
     await expect(page.locator('[data-testid^=opponent-].out')).toContainText('Eliminated');

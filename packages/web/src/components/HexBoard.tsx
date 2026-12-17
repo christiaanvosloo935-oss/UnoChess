@@ -11,6 +11,7 @@ interface Props {
   selectable: Square[];
   targets: Square[];
   selected: Square[];
+  lastMove?: Square[];
   colours: Record<Army, PieceColour>;
   onSquare: (sq: Square) => void;
 }
@@ -18,7 +19,7 @@ interface Props {
 const pct = (n: number) => `${+n.toFixed(3)}%`;
 
 /** The three-player board: 96 squares drawn as six skewed blocks around the centre (see hexLayout). */
-export function HexBoard({ view, selectable, targets, selected, colours, onSquare }: Props) {
+export function HexBoard({ view, selectable, targets, selected, lastMove = [], colours, onSquare }: Props) {
   const { chess, yourArmy, effects, phase } = view;
   const boardRef = useRef<HTMLDivElement>(null);
   const previous = useRef<{ board: PlayerView['chess']['board']; effects: Effects; meta: BoardMeta } | null>(null);
@@ -44,6 +45,7 @@ export function HexBoard({ view, selectable, targets, selected, colours, onSquar
   const selectableSet = new Set(selectable);
   const targetSet = new Set(targets);
   const selectedSet = new Set(selected);
+  const lastSet = new Set(lastMove);
 
   return (
     <div
@@ -64,6 +66,7 @@ export function HexBoard({ view, selectable, targets, selected, colours, onSquar
         const classes = [
           'sq',
           geo.isDark(sq) ? 'dark' : 'light',
+          lastSet.has(sq) ? 'last' : '',
           selectableSet.has(sq) ? 'selectable' : '',
           targetSet.has(sq) ? 'target' : '',
           selectedSet.has(sq) ? 'selected' : '',

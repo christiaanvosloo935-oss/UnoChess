@@ -24,6 +24,20 @@ describe('Rooms', () => {
     expect(snap).toMatchObject({ type: 'state', room: { colours: { [a.playerId]: 'violet', [b.playerId]: 'orange' } } });
   });
 
+  it('players keep the colour they picked when Switch Sides swaps the armies', () => {
+    const rooms = new Rooms({ seed: () => 1 });
+    const a = rooms.create('Alice', 'classic', 'red');
+    const b = rooms.join(a.gameId, 'Bob', undefined, 'blue');
+    if (!b.ok) throw new Error('join failed');
+    const room = rooms.get(a.gameId)!;
+    const colours = (id: string) => (rooms.snapshot(a.gameId, id) as { room: { colours: unknown } }).room.colours;
+    const expected = { [a.playerId]: 'red', [b.playerId]: 'blue' };
+    expect(colours(a.playerId)).toEqual(expected);
+    room.state!.seats = { w: room.state!.seats.b, b: room.state!.seats.w }; // what Switch Sides does
+    expect(colours(a.playerId)).toEqual(expected);
+    expect(colours(b.playerId)).toEqual(expected);
+  });
+
   it('a joiner who picks the creator\'s colour gets black (or white) instead', () => {
     const rooms = new Rooms({ seed: () => 1 });
     const a = rooms.create('Alice', 'classic', 'black');
